@@ -1,0 +1,67 @@
+{
+    "name": "tobento/app-import-export",
+    "version": "2.0",
+    "type": "library",
+    "description": "App import and export manager for bulk data processing with readers, writers, mappings, and job lifecycle hooks.",
+    "keywords": [
+        "tobento",
+        "package",
+        "app",
+        "import",
+        "export"
+	],
+    "homepage": "https://www.tobento.ch",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Tobias Strub",
+            "email": "info@tobento.ch",
+            "homepage": "https://www.tobento.ch"
+        }
+    ],
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "require": {
+        "php": ">=8.4",
+        "tobento/app": "^2.0",
+        "tobento/app-crud": "^2.0",
+        "tobento/app-http": "^2.0",
+        "tobento/app-file-storage": "^2.0",
+        "tobento/app-migration": "^2.0",
+        "tobento/app-language": "^2.0",
+        "tobento/app-notifier": "^2.0",
+        "tobento/app-pdf": "^2.0",
+        "tobento/app-translation": "^2.0",
+        "tobento/app-logging": "^2.0",
+        "tobento/app-user": "^2.0",
+        "tobento/app-view": "^2.0",
+        "tobento/service-read-write": "^2.0",
+        "tobento/service-repository": "^2.0",
+        "tobento/service-repository-storage": "^2.0",
+        "halaxa/json-machine": "^1.2"
+    },  
+    "require-dev": {
+        "phpunit/phpunit": "^12.3",
+        "vimeo/psalm": "^6.13",
+        "tobento/apps": "^2.0",
+        "tobento/app-event": "^2.0",
+        "tobento/app-job": "^2.0",
+        "tobento/app-testing": "^2.0",
+        "tobento/app-user-web": "^2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Tobento\\App\\ImportExport\\": "src"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Tobento\\App\\ImportExport\\Test\\": "tests",
+            "Tobento\\App\\Crud\\Test\\": "vendor/tobento/app-crud/tests"
+        }
+    },
+    "scripts": {
+        "test": "phpunit --testdox --colors=always",
+        "psalm": "vendor/bin/psalm"
+    }
+}
