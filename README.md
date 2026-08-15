@@ -592,7 +592,7 @@ In the [config file](#import-export-config) you can configure this registry:
 ]
 ```
 
-### Writer Behavior
+#### Writer Behavior
 
 The CRUD Controller Writer performs the following steps:
 
@@ -622,6 +622,10 @@ The following option is available when configuring this writer in the UI:
 | Field | Description |
 |-------|-------------|
 | **Dry run (no write operations)** | When enabled, the writer performs all processing steps but does **not** execute any create or update operations. Useful for testing and validating the import without modifying any data. |
+
+#### Dot Notation for Column Mapping
+
+The writer supports [dot notation](#dot-notation-to-array-modifier), allowing flat column names that use dot-notation to be converted into nested arrays during import.
 
 #### Customizing the CRUD Controller Writer
 
