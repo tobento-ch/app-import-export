@@ -140,6 +140,10 @@ class JobResultCrudController extends AbstractCrudController
 
                 yield $rowField;
                 
+                if (!is_array($rowValue)) {
+                    $rowValue = is_scalar($rowValue) ? (string) $rowValue : '';
+                }
+                
                 yield new Field\Text(name: 'row_edited.'.$rowKey, label: $rowKey)
                     ->group(trans('Row'))
                     ->optionalText(trans('Edited'))
