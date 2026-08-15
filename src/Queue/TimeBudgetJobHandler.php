@@ -22,6 +22,8 @@ use Tobento\App\ImportExport\HooksInterface;
 use Tobento\App\ImportExport\RegistriesInterface;
 use Tobento\App\ImportExport\Repo\JobRepositoryInterface;
 use Tobento\App\ImportExport\ResultHandler;
+use Tobento\App\User\UserFactoryInterface;
+use Tobento\Service\Acl\AclInterface;
 use Tobento\Service\ReadWrite\Event;
 use Tobento\Service\ReadWrite\Processor\TimeBudgetProcessor;
 use Tobento\Service\ReadWrite\Result;
@@ -42,6 +44,16 @@ class TimeBudgetJobHandler implements JobHandlerInterface
 
     public function handleJob(JobInterface $job): void
     {
+        // Grant all ACL permissions to the queue worker.
+        // Needed because app-import-export builds bulk actions via CrudController,
+        // which may perform ACL checks depending on user-defined permissions.
+        // The user already passed ACL when triggering the import/export, so the
+        // worker must have all rule permissions to execute the job without being blocked.
+        $acl = $this->container->get(AclInterface::class);
+        $userFactory = $this->container->get(UserFactoryInterface::class);
+        $acl->setCurrentUser($userFactory->createGuestUser());
+        $acl->addPermissions(array_keys($acl->getRules()));
+        
         $id = (int)($job->getPayload()['job_id'] ?? 0);
         
         if (is_null($jobEntity = $this->jobRepository->findById($id))) {
