@@ -113,6 +113,9 @@ class JobResultsTest extends \Tobento\App\Crud\Testing\AbstractCrudTestCase
             'row' => [
                 'title' => 'Title',
                 'desc' => 'Desc',
+                // added for casting for Field\Text->defaultValue()
+                'number' => 2.33,
+                'boolean' => true,
             ],
         ])->times(1)->create();
         
