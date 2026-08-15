@@ -52,6 +52,7 @@ class TimeBudgetQueueHandler implements QueueHandlerInterface
             $job->queue($this->queueName);
         }
         
+        $job->duration(seconds: $this->timeBudget);
         $job->retry(0);
         $job->priority(-100);
         
