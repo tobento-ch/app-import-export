@@ -92,7 +92,7 @@ class ImportExportCrudController extends AbstractCrudController
                     'failed' => 'text-error',
                 ]));
             
-            yield new Field\Text(name: 'name');
+            yield new Field\Text(name: 'name', label: trans('Name'));
             
             yield new Field\Value(name: 'rows', label: trans('Rows'))
                 ->indexable(true)
@@ -140,7 +140,7 @@ class ImportExportCrudController extends AbstractCrudController
         yield new Field\PrimaryId(name: 'id')
             ->group(trans('Job'));
         
-        yield new Field\Text(name: 'name')
+        yield new Field\Text(name: 'name', label: trans('Name'))
             ->group(trans('Job'))
             ->validate('required|string|htmlclean|maxLen:200');
         
