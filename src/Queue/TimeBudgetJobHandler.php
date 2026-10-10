@@ -51,7 +51,18 @@ class TimeBudgetJobHandler implements JobHandlerInterface
         // worker must have all rule permissions to execute the job without being blocked.
         $acl = $this->container->get(AclInterface::class);
         $userFactory = $this->container->get(UserFactoryInterface::class);
-        $acl->setCurrentUser($userFactory->createGuestUser());
+        
+        $user = $userFactory->createGuestUser();
+        $areas = [];
+        
+        foreach($acl->getRules() as $rule) {
+            if (!isset($areas[$rule->getArea()])) {
+                $areas[] = $rule->getArea();
+            }
+        }
+        
+        $user->setRole(new \Tobento\Service\Acl\Role(key: 'guest', areas: $areas));
+        $acl->setCurrentUser($user);
         $acl->addPermissions(array_keys($acl->getRules()));
         
         $id = (int)($job->getPayload()['job_id'] ?? 0);
