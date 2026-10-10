@@ -1,6 +1,6 @@
 {
     "name": "tobento/app-import-export",
-    "version": "2.0.1",
+    "version": "2.0.2",
     "type": "library",
     "description": "App import and export manager for bulk data processing with readers, writers, mappings, and job lifecycle hooks.",
     "keywords": [
