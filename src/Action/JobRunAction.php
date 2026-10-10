@@ -75,11 +75,11 @@ class JobRunAction
         }
         
         if (in_array($jobEntity->status(), ['queued', 'processing'])) {
-            throw new ForbiddenException($translator->trans('This job is already queued or processing and cannot be run again.'));
+            throw new ForbiddenException('This job is already queued or processing and cannot be run again.');
         }
-        
+
         if (!in_array($jobEntity->status(), ['ready', 'completed', 'failed'])) {
-            throw new ForbiddenException($translator->trans('This job cannot be run in its current status.'));
+            throw new ForbiddenException('This job cannot be run in its current status.');
         }
         
         $queueHandler->handle(jobEntity: $jobEntity);

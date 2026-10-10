@@ -126,15 +126,19 @@ class ImportExportCrudController extends AbstractCrudController
         if (! $this->registries->has($readerId)) {
             throw new HttpException(
                 statusCode: 403,
-                message: trans('Registry ID :id not found.', [':id' => $readerId])
-            );
+                message: 'Registry ID :id not found.',
+            )->withMessageParams([
+                ':id' => $readerId,
+            ]);
         }
-        
+
         if (! $this->registries->has($writerId)) {
             throw new HttpException(
                 statusCode: 403,
-                message: trans('Registry ID :id not found.', [':id' => $writerId])
-            );
+                message: 'Registry ID :id not found.',
+            )->withMessageParams([
+                ':id' => $writerId,
+            ]);
         }
         
         yield new Field\PrimaryId(name: 'id')
