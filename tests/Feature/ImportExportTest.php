@@ -335,7 +335,7 @@ class ImportExportTest extends \Tobento\App\Crud\Testing\AbstractCrudTestCase
 
         $http->followRedirects()
             ->assertStatus(200)
-            ->assertBodyContains('The mapping is required.');
+            ->assertBodyContains('The Data Mapping is required.');
         
         $this->assertSame('Foo', $this->getCrudRepository()->findById(1)->name());
     }

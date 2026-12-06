@@ -302,7 +302,7 @@ class ImportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         
         $http->followRedirects()
             ->assertStatus(200)
-            ->assertBodyContains('The import_name contains forbidden HTML code.');
+            ->assertBodyContains('The Import Name contains forbidden HTML code.');
 
         $jobRepository = $app->get(JobRepositoryInterface::class);
 
@@ -439,7 +439,7 @@ class ImportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         // Follow redirects
         $http->followRedirects()
             ->assertStatus(200)
-            ->assertBodyContains('The import_mapping is required.');
+            ->assertBodyContains('The Data Mapping is required.');
         
         $fakeQueue->queue(name: 'database')->assertNothingPushed();
 
