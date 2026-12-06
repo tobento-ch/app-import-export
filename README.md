@@ -509,14 +509,14 @@ Registries build on the concepts provided by the
 
 **Language configuration**
 
-Writers include built-in support for language handling. Each writer registry provides fields for selecting the language mode and the language to use during writing. By default, the available languages are resolved from the `resources` [area](https://github.com/tobento-ch/app-language#area-languages) when it exists, or otherwise from the [default languages](https://github.com/tobento-ch/app-language#app-languages) of the current application container, ensuring that writers respect the multilingual configuration of each environment. Registries may customize the available languages by overriding the `resolveLanguages()` method on a specific writer registry.
+Writers include built-in support for language handling. Each writer registry provides fields for selecting the language mode and the language to use during writing. By default, the available languages are the [content languages](https://github.com/tobento-ch/app-language#content-languages), which are the languages of the content area if defined (e.g. in a backend app), otherwise the languages of the app. Registries may customize the available languages by overriding the `resolveLanguages()` method on a specific writer registry.
 
 The following shows the default behavior used by all writer registries.
 
 ```php
 use Psr\Container\ContainerInterface;
 use Tobento\App\ImportExport\Registry;
-use Tobento\Service\Language\AreaLanguagesInterface;
+use Tobento\App\Language\ContentLanguagesInterface;
 use Tobento\Service\Language\LanguagesInterface;
 
 class ProductRepositoryWriterRegistry extends Registry\RepositoryWriter
@@ -524,13 +524,7 @@ class ProductRepositoryWriterRegistry extends Registry\RepositoryWriter
     protected function resolveLanguages(ContainerInterface $container): LanguagesInterface
     {
         // Default implementation:
-        $areaLanguages = $container->get(AreaLanguagesInterface::class);
-        
-        if ($areaLanguages->has('resources')) {
-            return $areaLanguages->get('resources');
-        }
-        
-        return $container->get(LanguagesInterface::class);
+        return $container->get(ContentLanguagesInterface::class);
     }
 }
 ```
