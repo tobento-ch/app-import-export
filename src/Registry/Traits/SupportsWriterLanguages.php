@@ -20,8 +20,8 @@ use Tobento\App\Crud\Field;
 use Tobento\App\Crud\Field\FieldInterface;
 use Tobento\App\ImportExport\Modifier\LanguageModifier;
 use Tobento\App\ImportExport\Repo\JobEntityInterface;
+use Tobento\App\Language\ContentLanguagesInterface;
 use Tobento\Service\ReadWrite\ModifiersInterface;
-use Tobento\Service\Language\AreaLanguagesInterface;
 use Tobento\Service\Language\LanguagesInterface;
 use function Tobento\App\Translation\trans;
 
@@ -74,20 +74,15 @@ trait SupportsWriterLanguages
     }
 
     /**
-     * Returns the resolved languages for the language field.
+     * Returns the resolved languages for the language field,
+     * the content languages by default.
      *
      * @param ContainerInterface $container
      * @return LanguagesInterface
      */
     protected function resolveLanguages(ContainerInterface $container): LanguagesInterface
     {
-        $areaLanguages = $container->get(AreaLanguagesInterface::class);
-        
-        if ($areaLanguages->has('resources')) {
-            return $areaLanguages->get('resources');
-        }
-        
-        return $container->get(LanguagesInterface::class);
+        return $container->get(ContentLanguagesInterface::class);
     }
     
     /**
