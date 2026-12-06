@@ -46,6 +46,7 @@ class DataMappingField extends AbstractField
         $this->showable(false);
         
         if ($label) {
+            $this->label = $label;
             $this->group($label);
         }
         
