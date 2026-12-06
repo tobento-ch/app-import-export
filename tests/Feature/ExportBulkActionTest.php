@@ -250,7 +250,7 @@ class ExportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         
         $http->followRedirects()
             ->assertStatus(200)
-            ->assertBodyContains('The export_name contains forbidden HTML code.');
+            ->assertBodyContains('The Export Name contains forbidden HTML code.');
         
         $jobRepository = $app->get(JobRepositoryInterface::class);
         
@@ -316,7 +316,7 @@ class ExportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         
         $http->followRedirects()
             ->assertStatus(200)
-            ->assertBodyContains('The export_mapping is required.');
+            ->assertBodyContains('The Data Mapping is required.');
         
         $jobRepository = $app->get(JobRepositoryInterface::class);
         
