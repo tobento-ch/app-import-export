@@ -253,6 +253,8 @@ final class ReprocessBulkAction extends Action\AbstractAction implements Action\
 
                 'meta' => [
                     'action_name' => $this->name(),
+                    // the controller of the original job, created again by the worker:
+                    'controller_parameters' => $originalJob->get('meta.controller_parameters', []),
                     'original_job_id' => $jobId,
                     'selection_mode' => $selectionMode, // or filtered
                     'ids' => $ids,
