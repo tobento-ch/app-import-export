@@ -679,6 +679,7 @@ class JobResultsTest extends \Tobento\App\Crud\Testing\AbstractCrudTestCase
         $this->assertSame([], $job->get('options'));
         $this->assertSame([
             'action_name' => 'reprocess',
+            'controller_parameters' => [],
             'original_job_id' => '10',
             'selection_mode' => 'ids',
             'ids' => [1, 2],
@@ -723,6 +724,7 @@ class JobResultsTest extends \Tobento\App\Crud\Testing\AbstractCrudTestCase
         $job = $jobRepo->findById(12);
         $this->assertSame([
             'action_name' => 'reprocess',
+            'controller_parameters' => [],
             'original_job_id' => '11',
             'selection_mode' => 'filtered',
             'ids' => [],
@@ -780,5 +782,47 @@ class JobResultsTest extends \Tobento\App\Crud\Testing\AbstractCrudTestCase
 
         $http->followRedirects()
             ->assertBodyContains('The original job (ID 999) no longer exists and was skipped.');
+    }
+    
+    public function testReprocessBulkActionKeepsControllerParametersOfOriginalJob()
+    {
+        $this->fakeConfig()->with('import-export.features', [
+            new JobResults(withAcl: false),
+        ]);
+        
+        $fakeQueue = $this->fakeQueue();
+        $http = $this->fakeHttp();
+        $http->request(method: 'POST', uri: $this->generateBulkUri(action: 'reprocess'))->body([
+            'ids' => [1],
+            'reprocess_selection_mode' => 'ids',
+        ]);
+        
+        $app = $this->bootingApp();
+        $jobRepository = $app->get(JobRepositoryInterface::class);
+        $jobRepository->create([
+            'id' => 10,
+            'name' => 'Foo',
+            'status' => 'completed',
+            'reader_id' => 'json.file.reader',
+            'writer_id' => 'crud_import_writer:import:crudController',
+            'meta' => [
+                'action_name' => 'import',
+                'controller_parameters' => ['resource_key' => 'users'],
+            ],
+        ]);
+        
+        $this->getSeedFactory([
+            'job_id' => 10,
+            'status' => 'failed',
+            'reason' => '',
+            'row' => ['title' => 'Original'],
+            'row_edited' => ['title' => 'Edited'],
+        ])->times(1)->create();
+        
+        $http->followRedirects()->assertBodyContains('1 reprocess job(s) have been created');
+        
+        $job = $jobRepository->findById(11);
+        $this->assertSame('crud_import_writer:import:crudController', $job->writerId());
+        $this->assertSame(['resource_key' => 'users'], $job->get('meta.controller_parameters'));
     }
 }
