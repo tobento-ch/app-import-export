@@ -33,6 +33,8 @@ use function Tobento\App\Translation\trans;
  */
 class CrudControllerImportWriter implements RegistryInterface, RegistryWriterInterface
 {
+    use Traits\CreatesJobController;
+    
     /**
      * Create a new instance.
      *
@@ -78,7 +80,7 @@ class CrudControllerImportWriter implements RegistryInterface, RegistryWriterInt
      */
     public function createWriter(ContainerInterface $container, JobEntityInterface $jobEntity): WriterInterface
     {
-        $controller = $container->get($this->controller);
+        $controller = $this->createJobController($container, $jobEntity);
 
         // Retrieve writer from import action:
         $actionName = $jobEntity->get('meta.action_name', '');
@@ -104,7 +106,7 @@ class CrudControllerImportWriter implements RegistryInterface, RegistryWriterInt
     public function createModifiers(ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface
     {
         // Retrieve modifiers from import action:
-        $controller = $container->get($this->controller);
+        $controller = $this->createJobController($container, $jobEntity);
         $actionName = $jobEntity->get('meta.action_name', '');
         $actions = $controller->getConfiguredActions();
         $importAction = $actions->get($actionName);
@@ -112,6 +114,10 @@ class CrudControllerImportWriter implements RegistryInterface, RegistryWriterInt
         if (! $importAction instanceof ImportBulkAction) {
             return new Modifier\Modifiers();
         }
+        
+        // the modifiers may use the fields of the controller, e.g. the importable fields:
+        $importAction->setController($controller);
+        $importAction->setContainer($container);
         
         return $importAction->createModifiers(container: $container, jobEntity: $jobEntity);
     }
