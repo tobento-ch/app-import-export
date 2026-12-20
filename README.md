@@ -73,6 +73,7 @@ You only need to customize configuration if you want to override defaults such a
     - [CRUD Integration](#crud-integration)
         - [Export Bulk Action](#export-bulk-action)
         - [Import Bulk Action](#import-bulk-action)
+        - [Exportable And Importable Fields](#exportable-and-importable-fields)
         - [ACL Permission for Bulk Actions](#acl-permission-for-bulk-actions)
     - [Learn More](#learn-more)
         - [Adding Registries Via App](#adding-registries-via-app)
@@ -2921,11 +2922,14 @@ The actual modifier is applied inside the ImportBulkAction's `createModifiers()`
 public function createModifiers(ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface
 {
     return new Modifier\Modifiers(
+        // Converts dot-notation keys (e.g. "meta.image") into nested arrays
+        new DotNotationToArrayModifier(),
+
         // Maps incoming columns to the fields defined in withFields()
         new Modifier\ColumnMap(map: $jobEntity->columnMap()),
 
-        // Converts dot-notation keys (e.g. "meta.image") into nested arrays
-        new DotNotationToArrayModifier(),
+        // Converts the values of the importable fields into their input, e.g. blocks
+        $this->createImportableFieldsModifier(),
 
         // Converts file values (URLs, base64, data URIs) into UploadedFile instances
         new UploadedFileModifier($this->withFileFields(), $container),
@@ -3091,6 +3095,23 @@ protected function configureActions(): iterable|ActionsInterface
 }
 ```
 
+**Example: Job Controller**
+
+The export job is run by the queue worker, outside of the request. By default, the worker gets the class of the CRUD controller from the container. If the controller cannot be created this way, e.g. as it needs a parameter of the route, you may set the controller class and its parameters with the `jobController` method. The parameters are stored with the job and the worker creates the controller with them:
+
+```php
+use Tobento\App\Crud\Action\ActionsInterface;
+use Tobento\App\ImportExport\Crud\ExportBulkAction;
+
+protected function configureActions(): iterable|ActionsInterface
+{
+    // other actions ...
+    
+    yield new ExportBulkAction(name: 'export', title: 'Export')
+        ->jobController(static fn (): array => [ArticleCrudController::class, ['type' => 'news']]);
+}
+```
+
 ### Import Bulk Action
 
 The Import Bulk Action adds a multi-step import workflow to any CRUD resource. It enables users to upload files such as CSV, JSON, or XML and import data directly into the system through a guided modal interface. The workflow is intentionally split into two steps to keep the index page clean while still allowing users to validate and configure the import before it is executed.
@@ -3142,14 +3163,15 @@ protected function configureActions(): iterable|ActionsInterface
         withFileFields: ['image'],
     )
         // Optional: apply modifiers to transform fields before import
-        ->modifiers(static function (ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface {
+        ->modifiers(static function (ContainerInterface $container, JobEntityInterface $jobEntity, ImportBulkAction $import): ModifiersInterface {
             // You may conditionally adjust modifiers depending on the reader selected for the job
             // $readerId = $jobEntity->readerId(); // e.g. 'csv.file.reader'
             return new Modifier\Modifiers(
                 // Keep default modifiers
                 new DotNotationToArrayModifier(),
                 new Modifier\ColumnMap(map: $jobEntity->columnMap()),
-                new UploadedFileModifier($jobEntity->withFileFields(), $container),
+                $import->createImportableFieldsModifier(),
+                new UploadedFileModifier($import->withFileFields(), $container),
                 
                 // Example: transform the 'sku' field before writing
                 new Modifier\Format(
@@ -3162,6 +3184,8 @@ protected function configureActions(): iterable|ActionsInterface
         });
 }
 ```
+
+The modifiers replace the default modifiers, so add the default ones you need in the order you need them. The [importable fields](#exportable-and-importable-fields) are only imported with the modifier of `createImportableFieldsModifier()`, which must run after the `ColumnMap` modifier.
 
 If the primary key field (for example `id`) is included in `withFields` and mapped during the import, the `RepositoryWriter` will attempt to update an existing entity.  
 If no entity with that ID exists, the update fails and the row is recorded as a failed import.  
@@ -3317,6 +3341,23 @@ protected function configureActions(): iterable|ActionsInterface
 }
 ```
 
+**Example: Job Controller**
+
+Like the [Export Bulk Action](#export-bulk-action), the import job is run by the queue worker. You may set the controller class and its parameters with the `jobController` method. Reprocessed jobs keep the controller parameters of their original job:
+
+```php
+use Tobento\App\Crud\Action\ActionsInterface;
+use Tobento\App\ImportExport\Crud\ImportBulkAction;
+
+protected function configureActions(): iterable|ActionsInterface
+{
+    // other actions ...
+    
+    yield new ImportBulkAction(name: 'import', title: 'Import', withFields: ['id', 'title'])
+        ->jobController(static fn (): array => [ArticleCrudController::class, ['type' => 'news']]);
+}
+```
+
 #### Multi-step modal workflow
 
 The Import Bulk Action uses a structured two-step modal process designed for clarity and safety:
@@ -3339,6 +3380,36 @@ This design keeps the index page clean while still supporting flexible and compl
 Multiple Import Bulk Actions may be defined for the same CRUD resource.  
 This is useful when different readers, mapping presets, or import behaviors are required.  
 Each action must have a unique name to avoid conflicts.
+
+### Exportable And Importable Fields
+
+Fields whose stored value is not the value of an export or import file, such as values stored in a pivot table or blocks stored in their own repository, may implement the [import and export field](https://github.com/tobento-ch/app-crud#import-and-export-field) interfaces of the App CRUD. The [Export Bulk Action](#export-bulk-action) and the [Import Bulk Action](#import-bulk-action) use them by default.
+
+On export, the value of `exportValue()` is added to each row. The fields are taken from the edit action. In the modal, only the column is added for the mapping, so no values are read on the index page. A job reads the values of the mapped fields only.
+
+On import, the value of each imported column is converted by `importInput()` into the input of the field, which saves it with its store and update processes as usual. The fields are taken from the update action, and only the fields defined in `withFields` are imported:
+
+```php
+use Tobento\App\Crud\Action\ActionsInterface;
+use Tobento\App\ImportExport\Crud\ExportBulkAction;
+use Tobento\App\ImportExport\Crud\ImportBulkAction;
+
+protected function configureActions(): iterable|ActionsInterface
+{
+    // other actions ...
+    
+    yield new ExportBulkAction(name: 'export', title: 'Export');
+    
+    yield new ImportBulkAction(
+        name: 'import',
+        title: 'Import',
+        // 'tags' must be listed to be imported:
+        withFields: ['id', 'title', 'tags'],
+    );
+}
+```
+
+The [Options](https://github.com/tobento-ch/app-crud#options-field) field of the App CRUD and the block editor fields of the [App Block](https://github.com/tobento-ch/app-block#crud-editor-field) implement the interfaces.
 
 ### ACL Permission for Bulk Actions
 
