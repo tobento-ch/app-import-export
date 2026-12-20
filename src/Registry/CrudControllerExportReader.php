@@ -33,6 +33,8 @@ use function Tobento\App\Translation\trans;
  */
 class CrudControllerExportReader implements RegistryInterface, RegistryReaderInterface
 {
+    use Traits\CreatesJobController;
+    
     /**
      * Create a new instance.
      *
@@ -78,7 +80,7 @@ class CrudControllerExportReader implements RegistryInterface, RegistryReaderInt
      */
     public function createReader(ContainerInterface $container, JobEntityInterface $jobEntity): ReaderInterface
     {
-        $controller = $container->get($this->controller);
+        $controller = $this->createJobController($container, $jobEntity);
 
         // Retrieve reader from export action:
         $actionName = $jobEntity->get('meta.action_name', '');
@@ -125,7 +127,7 @@ class CrudControllerExportReader implements RegistryInterface, RegistryReaderInt
     public function createModifiers(ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface
     {
         // Retrieve modifiers from export action:
-        $controller = $container->get($this->controller);
+        $controller = $this->createJobController($container, $jobEntity);
         $actionName = $jobEntity->get('meta.action_name', '');
         $actions = $controller->getConfiguredActions();
         $exportAction = $actions->get($actionName);
