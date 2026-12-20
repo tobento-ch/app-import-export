@@ -13,6 +13,7 @@ declare(strict_types=1);
 
 namespace Tobento\App\ImportExport\Test\Feature;
 
+use Psr\Container\ContainerInterface;
 use Tobento\App\AppInterface;
 use Tobento\App\Crud\AbstractCrudController;
 use Tobento\App\Crud\Action;
@@ -24,10 +25,16 @@ use Tobento\App\Crud\Field\Fields;
 use Tobento\App\Crud\Field\FieldsInterface;
 use Tobento\App\Crud\Test\Factory;
 use Tobento\App\ImportExport\Crud\ImportBulkAction;
+use Tobento\App\ImportExport\HooksInterface;
 use Tobento\App\ImportExport\Queue\TimeBudgetJobHandler;
+use Tobento\App\ImportExport\RegistriesInterface;
 use Tobento\App\ImportExport\Repo\JobEntityInterface;
 use Tobento\App\ImportExport\Repo\JobRepositoryInterface;
+use Tobento\App\ImportExport\Test\App\Field\TagsField;
+use Tobento\Service\Queue\Job;
 use Tobento\Service\Queue\JobInterface;
+use Tobento\Service\Queue\Parameter;
+use Tobento\Service\Queue\QueuesInterface;
 use Tobento\Service\ReadWrite\Modifier;
 use Tobento\Service\ReadWrite\ModifiersInterface;
 use Tobento\Service\ReadWrite\Reader\RepositoryReader;
@@ -270,7 +277,7 @@ class ImportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         $this->assertSame('json.file.reader', $job->readerId());
         $this->assertStringContainsString('crud_import_writer:import:Tobento\App\Crud\AbstractCrudController', $job->writerId());        
         $this->assertSame('imports/fileA.json', $job->get('reader.file.src', ''));
-        $this->assertSame(['action_name' => 'import'], $job->get('meta', []));
+        $this->assertSame(['action_name' => 'import', 'controller_parameters' => []], $job->get('meta', []));
     }
     
     public function testStep1ActionFailsWhenValidationError()
@@ -645,7 +652,7 @@ class ImportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         $this->assertSame('json.file.reader', $job->readerId());
         $this->assertStringContainsString('crud_import_writer:import_custom_fields:Tobento\App\Crud\AbstractCrudController', $job->writerId());
         $this->assertSame('imports/fileM.json', $job->get('reader.file.src', ''));
-        $this->assertSame(['action_name' => 'import_custom_fields'], $job->get('meta', []));
+        $this->assertSame(['action_name' => 'import_custom_fields', 'controller_parameters' => []], $job->get('meta', []));
     }
 
     public function testCustomImportActionStep2()
@@ -701,5 +708,184 @@ class ImportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         $this->assertSame(['sku' => 'sku', 'title' => 'title'], $job->get('mapping.readers'));
         $this->assertSame('advanced', $job->get('options.mode'));
         $this->assertSame(['action_name' => 'import_custom_fields'], $job->get('meta'));
+    }
+    
+    protected function createTagsCrudController(
+        array $withFields,
+        array $controllerParameters = [],
+        null|callable $modifiers = null,
+    ): AbstractCrudController {
+        $import = new ImportBulkAction(name: 'import', title: 'Import', withFields: $withFields)
+            // the container id of the controller set by the test case:
+            ->jobController(static fn (): array => ['crudController', $controllerParameters]);
+        
+        if (!is_null($modifiers)) {
+            $import->modifiers($modifiers);
+        }
+        
+        return Factory::createCrudController(
+            repository: Factory::createStorageRepository(
+                table: 'users',
+                columns: [
+                    new Column\Id(),
+                    new Column\Text('email'),
+                    new Column\Text('tags'),
+                ],
+            ),
+            resourceName: $this->getCrudControllerResourceName(),
+            fields: [
+                new Field\PrimaryId('id'),
+                new Field\Text('email')->validate('string|email'),
+                new TagsField('tags'),
+            ],
+            actions: [
+                new Action\Index('Users'),
+                $import,
+                new Action\Create(),
+                new Action\Store(),
+                new Action\Edit(),
+                new Action\Update(),
+            ],
+        );
+    }
+    
+    protected function runTagsImportJob(AppInterface $app, string $file, array $readers): void
+    {
+        $jobRepository = $app->get(JobRepositoryInterface::class);
+        $jobRepository->create([
+            'name' => 'Import Name',
+            'status' => 'queued',
+            'reader_id' => 'json.file.reader',
+            'reader' => [
+                'file' => ['storage' => 'uploads-private', 'src' => $file],
+            ],
+            'writer_id' => 'crud_import_writer:import:crudController',
+            'mapping' => [
+                'writers' => array_keys($readers),
+                'readers' => $readers,
+            ],
+            'options' => [],
+            'meta' => ['action_name' => 'import', 'controller_parameters' => []],
+        ]);
+        
+        $job = new Job(
+            name: TimeBudgetJobHandler::class,
+            payload: ['job_id' => 1, 'timeBudget' => 20],
+        );
+        $job->parameters()->add(new Parameter\Queue('database'));
+        
+        $handler = new TimeBudgetJobHandler(
+            container: $app->container(),
+            registries: $app->get(RegistriesInterface::class),
+            hooks: $app->get(HooksInterface::class),
+            jobRepository: $jobRepository,
+            queues: $app->get(QueuesInterface::class),
+        );
+        
+        $handler->handleJob($job);
+        
+        $this->assertSame('completed', $jobRepository->findById(1)->status());
+    }
+    
+    public function testStep1ActionStoresJobController()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController(
+            withFields: ['id', 'email', 'tags'],
+            controllerParameters: ['resource_key' => 'users'],
+        ));
+        $fileStorage = $this->fakeFileStorage();
+        $http = $this->fakeHttp();
+        $http->request(
+            method: 'POST',
+            uri: $this->generateBulkUri(action: 'import'),
+            body: [
+                'import_name' => 'Import Name',
+                'import_reader_id' => 'json.file.reader',
+                'import_reader' => [
+                    'file' => [
+                        'src' => $http->getFileFactory()->createFileWithContent(
+                            filename: 'fileA.json',
+                            content: '[]',
+                            mimeType: 'application/json',
+                        )
+                    ],
+                ],
+            ],
+        );
+        
+        $app = $this->bootingApp();
+        
+        $http->response()->assertStatus(200);
+        
+        $job = $app->get(JobRepositoryInterface::class)->findById(1);
+        
+        $this->assertSame('crud_import_writer:import:crudController', $job->writerId());
+        $this->assertSame(['resource_key' => 'users'], $job->get('meta.controller_parameters'));
+    }
+    
+    public function testJobImportsInputOfImportableFields()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController(withFields: ['id', 'email', 'tags']));
+        $fileStorage = $this->fakeFileStorage();
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo']);
+        $fileStorage->storage(name: 'uploads-private')->write(
+            path: 'imports/users-tags.json',
+            content: '[{"id": 1, "email": "tim@example.com", "tags": ["foo", "bar"]}]',
+        );
+        
+        $this->runTagsImportJob($app, file: 'imports/users-tags.json', readers: ['id' => 'id', 'email' => 'email', 'tags' => 'tags']);
+        
+        $entity = $this->getCrudRepository()->findById(1);
+        $this->assertSame('tim@example.com', $entity->get('email'));
+        $this->assertSame('foo,bar', $entity->get('tags'));
+    }
+    
+    public function testJobSkipsImportableFieldsNotWrittenByImport()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController(withFields: ['id', 'email']));
+        $fileStorage = $this->fakeFileStorage();
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo']);
+        $fileStorage->storage(name: 'uploads-private')->write(
+            path: 'imports/users-without-tags.json',
+            content: '[{"id": 1, "email": "tim@example.com", "tags": ["foo", "bar"]}]',
+        );
+        
+        $this->runTagsImportJob($app, file: 'imports/users-without-tags.json', readers: ['id' => 'id', 'email' => 'email', 'tags' => 'tags']);
+        
+        $entity = $this->getCrudRepository()->findById(1);
+        $this->assertSame('tim@example.com', $entity->get('email'));
+        $this->assertSame('foo', $entity->get('tags'));
+    }
+    
+    public function testJobImportsInputOfImportableFieldsWithCustomModifiers()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController(
+            withFields: ['id', 'email', 'tags'],
+            modifiers: static function (ContainerInterface $container, JobEntityInterface $jobEntity, ImportBulkAction $import): ModifiersInterface {
+                return new Modifier\Modifiers(
+                    new Modifier\ColumnMap(map: $jobEntity->columnMap()),
+                    new Modifier\Format(
+                        field: 'email',
+                        formatter: fn (mixed $value): mixed => is_string($value) ? strtoupper($value) : $value,
+                    ),
+                    $import->createImportableFieldsModifier(),
+                );
+            },
+        ));
+        $fileStorage = $this->fakeFileStorage();
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo']);
+        $fileStorage->storage(name: 'uploads-private')->write(
+            path: 'imports/users-custom-modifiers.json',
+            content: '[{"id": 1, "email": "tim@example.com", "tags": ["foo", "bar"]}]',
+        );
+        
+        $this->runTagsImportJob($app, file: 'imports/users-custom-modifiers.json', readers: ['id' => 'id', 'email' => 'email', 'tags' => 'tags']);
+        
+        $entity = $this->getCrudRepository()->findById(1);
+        $this->assertSame('TIM@EXAMPLE.COM', $entity->get('email'));
+        $this->assertSame('foo,bar', $entity->get('tags'));
     }
 }
