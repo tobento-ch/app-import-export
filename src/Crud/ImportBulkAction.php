@@ -28,12 +28,14 @@ use Tobento\App\Crud\Field;
 use Tobento\App\Crud\Field\FieldInterface;
 use Tobento\App\Crud\Field\Fields;
 use Tobento\App\Crud\Field\FieldsInterface;
+use Tobento\App\Crud\Field\ImportableFieldInterface;
 use Tobento\App\Crud\FilterProcessorInterface;
 use Tobento\App\Crud\Html\Message;
 use Tobento\App\Crud\Input\Input;
 use Tobento\App\Crud\CrudWriteRepository;
 use Tobento\App\Crud\InteractsWithRequestTrait;
 use Tobento\App\ImportExport\Modifier\DotNotationToArrayModifier;
+use Tobento\App\ImportExport\Modifier\ImportableFieldsModifier;
 use Tobento\App\ImportExport\Modifier\UploadedFileModifier;
 use Tobento\App\ImportExport\HooksInterface;
 use Tobento\App\ImportExport\Queue\QueueHandlerInterface;
@@ -71,6 +73,11 @@ class ImportBulkAction extends Action\AbstractAction implements Action\BulkActio
      * @var null|callable
      */    
     protected $modifyFields = null;
+    
+    /**
+     * @var null|callable
+     */
+    protected $jobController = null;
     
     /**
      * Create a new instance.
@@ -147,6 +154,41 @@ class ImportBulkAction extends Action\AbstractAction implements Action\BulkActio
         $this->writer = $writer;
         return $this;
     }
+    
+    /**
+     * Set the controller of the jobs, to create it outside of the request, e.g. in the queue worker.
+     * Without, the class of the controller is used.
+     *
+     * @param callable $controller fn (): array{0: class-string, 1: array<string, mixed>} The class and its parameters.
+     * @return static
+     */
+    public function jobController(callable $controller): static
+    {
+        $this->jobController = $controller;
+        return $this;
+    }
+    
+    /**
+     * Returns the controller class and its parameters of the jobs.
+     *
+     * @return array{0: string, 1: array<string, mixed>}
+     */
+    protected function getJobController(): array
+    {
+        if (is_callable($this->jobController)) {
+            $jobController = ($this->jobController)();
+            
+            if (
+                is_array($jobController)
+                && is_string($jobController[0] ?? null)
+                && is_array($jobController[1] ?? [])
+            ) {
+                return [$jobController[0], $jobController[1] ?? []];
+            }
+        }
+        
+        return [$this->controller()::class, []];
+    }
 
     /**
      * Create writer.
@@ -204,7 +246,9 @@ class ImportBulkAction extends Action\AbstractAction implements Action\BulkActio
     /**
      * Set the modifiers.
      *
-     * @param callable $modifiers fn (ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface
+     * Replaces the default modifiers. Use createImportableFieldsModifier() to keep importing the importable fields.
+     *
+     * @param callable $modifiers fn (ContainerInterface $container, JobEntityInterface $jobEntity, ImportBulkAction $import): ModifiersInterface
      * @return static
      */
     public function modifiers(callable $modifiers): static
@@ -242,14 +286,70 @@ class ImportBulkAction extends Action\AbstractAction implements Action\BulkActio
     public function createModifiers(ContainerInterface $container, JobEntityInterface $jobEntity): ModifiersInterface
     {
         if (is_callable($this->modifiers)) {
-            return ($this->modifiers)($container, $jobEntity);
+            return ($this->modifiers)($container, $jobEntity, $this);
         }
-
+        
         return new Modifier\Modifiers(
             new DotNotationToArrayModifier(),
             new Modifier\ColumnMap(map: $jobEntity->columnMap()),
+            $this->createImportableFieldsModifier(),
             new UploadedFileModifier($this->withFileFields(), $container),
         );
+    }
+    
+    /**
+     * Returns the modifier converting the values of the importable fields into their input,
+     * e.g. block data into new blocks. Must run after the column map modifier.
+     *
+     * @return ImportableFieldsModifier
+     */
+    public function createImportableFieldsModifier(): ImportableFieldsModifier
+    {
+        $action = $this->createImportFieldsAction();
+        
+        return new ImportableFieldsModifier(
+            fields: $this->importableFields(action: $action),
+            action: $action,
+        );
+    }
+    
+    /**
+     * Returns the action configuring the importable fields,
+     * the update action as the rows are written by the store and update actions.
+     *
+     * @return ActionInterface
+     */
+    protected function createImportFieldsAction(): ActionInterface
+    {
+        $action = new Action\Update();
+        $action->setController($this->controller());
+        $action->setContainer($this->container());
+        return $action;
+    }
+    
+    /**
+     * Returns the importable fields, only the ones written by the import.
+     *
+     * @param ActionInterface $action
+     * @return array<int, ImportableFieldInterface&FieldInterface>
+     */
+    protected function importableFields(ActionInterface $action): array
+    {
+        $fields = [];
+        
+        foreach ($this->controller()->getConfiguredFields(action: $action) as $field) {
+            if (! $field instanceof ImportableFieldInterface) {
+                continue;
+            }
+            
+            if (!in_array($field->name(), $this->withFields(), true)) {
+                continue;
+            }
+            
+            $fields[] = $field;
+        }
+        
+        return $fields;
     }
     
     /**
@@ -405,17 +505,21 @@ class ImportBulkAction extends Action\AbstractAction implements Action\BulkActio
         
         $input = $storeAction->getInput();
                 
+        // The controller of the job, created again by the worker:
+        [$controllerClass, $controllerParameters] = $this->getJobController();
+        
         // Create job
         $jobEntity = $jobRepository->create([
             'name' => $input->get($this->fieldName('name'), sprintf('%s Import', ucfirst($this->controller()->resourceName()))),
             'status' => 'unconfigured',
             'reader_id' => $input->get($this->fieldName('reader_id')),
             'reader' => $input->get($this->fieldName('reader'), []),
-            'writer_id' => sprintf('crud_import_writer:%s:%s', $this->name(), $this->controller()::class),
+            'writer_id' => sprintf('crud_import_writer:%s:%s', $this->name(), $controllerClass),
             'mapping' => $input->get($this->fieldName('mapping'), []),
             'options' => $input->get($this->fieldName('options'), []),
             'meta' => [
                 'action_name' => $this->name(),
+                'controller_parameters' => $controllerParameters,
             ],
         ]);
         
