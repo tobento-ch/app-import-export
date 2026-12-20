@@ -25,8 +25,11 @@ use Tobento\App\Crud\Field\FieldsInterface;
 use Tobento\App\Crud\Test\Factory;
 use Tobento\App\ImportExport\Crud\ExportBulkAction;
 use Tobento\App\ImportExport\Queue\TimeBudgetJobHandler;
+use Tobento\App\ImportExport\RegistriesInterface;
+use Tobento\App\ImportExport\Repo\JobEntity;
 use Tobento\App\ImportExport\Repo\JobEntityInterface;
 use Tobento\App\ImportExport\Repo\JobRepositoryInterface;
+use Tobento\App\ImportExport\Test\App\Field\TagsField;
 use Tobento\Service\Queue\JobInterface;
 use Tobento\Service\ReadWrite\Modifier;
 use Tobento\Service\ReadWrite\ModifiersInterface;
@@ -212,6 +215,7 @@ class ExportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         $this->assertSame([], $job->get('options'));
         $this->assertSame([
             'action_name' => 'export',
+            'controller_parameters' => [],
             'selection_mode' => 'ids',
             'ids' => ['1', '2', '12'],
             'filters' => [
@@ -433,6 +437,7 @@ class ExportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
         // meta
         $this->assertSame([
             'action_name' => 'export_custom_fields',
+            'controller_parameters' => [],
             'selection_mode' => 'ids',
             'ids' => ['1', '2'],
             'filters' => [
@@ -441,5 +446,139 @@ class ExportBulkActionTest extends \Tobento\App\Crud\Test\Feature\TestCase
                 'limit' => [],
             ],
         ], $job->get('meta'));
+    }
+    
+    protected function createTagsCrudController(array $controllerParameters = []): AbstractCrudController
+    {
+        return Factory::createCrudController(
+            repository: Factory::createStorageRepository(
+                table: 'users',
+                columns: [
+                    new Column\Id(),
+                    new Column\Text('email'),
+                    new Column\Text('tags'),
+                ],
+            ),
+            resourceName: $this->getCrudControllerResourceName(),
+            fields: [
+                new Field\PrimaryId('id'),
+                new Field\Text('email')->validate('string|email'),
+                new TagsField('tags'),
+            ],
+            actions: [
+                new Action\Index('Users'),
+                new ExportBulkAction(name: 'export', title: 'Export')
+                    // the container id of the controller set by the test case:
+                    ->jobController(static fn (): array => ['crudController', $controllerParameters]),
+            ],
+        );
+    }
+    
+    protected function createTagsExportJob(AppInterface $app, array $readers): JobEntityInterface
+    {
+        return $app->get(JobRepositoryInterface::class)->create([
+            'name' => 'Export Name',
+            'status' => 'queued',
+            'reader_id' => 'crud_export_reader:export:crudController',
+            'writer_id' => 'json.file.storage.writer',
+            'mapping' => [
+                'writers' => array_keys($readers),
+                'readers' => $readers,
+            ],
+            'options' => [],
+            'meta' => [
+                'action_name' => 'export',
+                'controller_parameters' => [],
+                'selection_mode' => 'filtered',
+                'filters' => ['where' => [], 'orderBy' => [], 'limit' => []],
+            ],
+        ]);
+    }
+    
+    public function testCreatesJobWithJobController()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController(controllerParameters: ['resource_key' => 'users']));
+        $fakeQueue = $this->fakeQueue();
+        $http = $this->fakeHttp();
+        $http->request(
+            method: 'POST',
+            uri: $this->generateBulkUri(action: 'export'),
+            body: [
+                'ids' => ['1'],
+                'export_name' => 'Export Name',
+                'export_writer_id' => 'json.file.storage.writer',
+                'export_writer' => [
+                    'filename' => 'Filename',
+                    'file_extension' => 'json',
+                ],
+                'export_mapping' => [
+                    'writers' => ['email', 'tags'],
+                    'readers' => ['email' => 'email', 'tags' => 'tags'],
+                ],
+                'export_options' => [],
+                'export_selection_mode' => 'ids',
+            ],
+        );
+        
+        $app = $this->bootingApp();
+        
+        $http->followRedirects()->assertStatus(200);
+        
+        $job = $app->get(JobRepositoryInterface::class)->findById(1);
+        
+        $this->assertSame('crud_export_reader:export:crudController', $job->readerId());
+        $this->assertSame(['resource_key' => 'users'], $job->get('meta.controller_parameters'));
+    }
+    
+    public function testJobReadsExportValueOfMappedExportableFields()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController());
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo,bar']);
+        
+        $job = $this->createTagsExportJob($app, readers: ['email' => 'email', 'tags' => 'tags']);
+        $reader = $app->get(RegistriesInterface::class)
+            ->getReader($job->readerId())
+            ->createReader($app->container(), $job);
+        
+        $rows = iterator_to_array($reader->read(), false);
+        
+        $this->assertCount(1, $rows);
+        $this->assertSame('tom@example.com', $rows[0]->get('email'));
+        $this->assertSame(['foo', 'bar'], $rows[0]->get('tags'));
+    }
+    
+    public function testJobDoesNotReadExportValueOfUnmappedExportableFields()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController());
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo,bar']);
+        
+        $job = $this->createTagsExportJob($app, readers: ['email' => 'email']);
+        $reader = $app->get(RegistriesInterface::class)
+            ->getReader($job->readerId())
+            ->createReader($app->container(), $job);
+        
+        $rows = iterator_to_array($reader->read(), false);
+        
+        // the stored value only:
+        $this->assertSame('foo,bar', $rows[0]->get('tags'));
+    }
+    
+    public function testModalReaderAddsExportableFieldsWithoutValues()
+    {
+        $this->withCrudController(fn () => $this->createTagsCrudController());
+        $app = $this->bootingApp();
+        $this->getCrudRepository()->create(['email' => 'tom@example.com', 'tags' => 'foo,bar']);
+        
+        $controller = $app->get('crudController');
+        $action = $controller->getConfiguredActions()->get('export');
+        $action->setController($controller);
+        $action->setContainer($app->container());
+        
+        // no job yet, so no column map:
+        $rows = iterator_to_array($action->createReader(new JobEntity([]))->read(), false);
+        
+        $this->assertSame([], $rows[0]->get('tags'));
     }
 }
